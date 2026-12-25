@@ -37,6 +37,38 @@ function createServer() {
 			return error("SalesDrive request failed.");
 		}
 	});
+  server.registerTool("read_salesdrive", {
+		description: "Read a documented SalesDrive resource. Only read endpoints are allowed. Use list_orders for orders.",
+		inputSchema: z.object({
+			resource: z.enum(["products", "product-categories", "currencies", "payment-methods", "shipping-methods", "statuses", "payments", "caller-info", "invoices", "sales-invoices", "cash-orders", "stock-movements", "acts", "contracts", "receipts", "purchase-orders", "messengers", "upsell"]),
+			page: z.number().int().min(1).optional(),
+			limit: z.number().int().min(1).max(100).optional(),
+			parameters: z.array(z.object({ name: z.string().max(80), value: z.string().max(200) })).max(20).optional(),
+		}),
+	}, async ({ resource, page, limit, parameters }) => {
+		const config = env as unknown as { SALESDRIVE_ORIGIN: string; SALESDRIVE_API_KEY: string };
+		const error = (message: string) => ({ isError: true, content: [{ type: "text" as const, text: message }] });
+		if (!config.SALESDRIVE_ORIGIN || !config.SALESDRIVE_API_KEY) return error("SalesDrive is not configured.");
+		try {
+			const base = new URL(config.SALESDRIVE_ORIGIN);
+			if (base.href !== "https://likeparfum.salesdrive.me/") return error("Invalid SalesDrive origin.");
+			const path = resource === "caller-info" ? "/api/calls/caller-info" : resource === "upsell" ? "/api/reports/upsell" : "/api/" + resource;
+			const url = new URL(path, base);
+			if (page !== undefined) url.searchParams.set("page", String(page));
+			if (limit !== undefined) url.searchParams.set("limit", String(limit));
+			for (const param of parameters ?? []) {
+				if (!/^(filter(?:\[[A-Za-z0-9_]*\]){1,3}|statusId\[\]|phone)$/.test(param.name)) return error("Unsupported query parameter.");
+				url.searchParams.append(param.name, param.value);
+			}
+			const response = await fetch(url.toString(), { method: "GET", headers: { "X-Api-Key": config.SALESDRIVE_API_KEY, Accept: "application/json" }, redirect: "error", signal: AbortSignal.timeout(20000) });
+			if (!response.ok) return error(`SalesDrive returned HTTP ${response.status}.`);
+			const data = await response.json();
+			return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
+		} catch {
+			return error("SalesDrive request failed.");
+		}
+	});
+	
 	return server;
 }
 
