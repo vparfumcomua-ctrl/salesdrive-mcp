@@ -49,6 +49,7 @@ function createServer() {
 		const config = env as unknown as { SALESDRIVE_ORIGIN: string; SALESDRIVE_API_KEY: string };
 		const error = (message: string) => ({ isError: true, content: [{ type: "text" as const, text: message }] });
 		if (!config.SALESDRIVE_ORIGIN || !config.SALESDRIVE_API_KEY) return error("SalesDrive is not configured.");
+		let stage = "setup";
 		try {
 			const base = new URL(config.SALESDRIVE_ORIGIN);
 			if (base.href !== "https://likeparfum.salesdrive.me/") return error("Invalid SalesDrive origin.");
@@ -60,12 +61,14 @@ function createServer() {
 				if (!/^(filter(?:\[[A-Za-z0-9_]*\]){1,3}|statusId\[\]|phone)$/.test(param.name)) return error("Unsupported query parameter.");
 				url.searchParams.append(param.name, param.value);
 			}
+stage = "fetch";
 			const response = await fetch(url.toString(), { method: "GET", headers: { "X-Api-Key": config.SALESDRIVE_API_KEY, Accept: "application/json" }, redirect: "error", signal: AbortSignal.timeout(20000) });
 			if (!response.ok) return error(`SalesDrive returned HTTP ${response.status}.`);
+stage = "parse";
 			const data = await response.json();
 			return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
-		} catch {
-			return error("SalesDrive request failed.");
+		} catch (e) {
+			return error(`SalesDrive request failed at ${stage} (${e instanceof Error && ["TypeError", "AbortError", "SyntaxError"].includes(e.name) ? e.name : "Other"}).`);
 		}
 	});
 	
