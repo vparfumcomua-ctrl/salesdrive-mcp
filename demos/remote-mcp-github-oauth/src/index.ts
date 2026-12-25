@@ -2,95 +2,41 @@ import { env } from "cloudflare:workers";
 import OAuthProvider from "@cloudflare/workers-oauth-provider";
 import { McpServer } from "@modelcontextprotocol/server";
 import { createMcpHandler, getMcpAuthContext } from "agents/mcp/server";
-import { Octokit } from "octokit";
 import { z } from "zod";
 import { GitHubHandler } from "./github-handler";
 
-// Context from the auth process, encrypted and stored in the auth token.
-type Props = {
-	login: string;
-	name: string;
-	email: string;
-	accessToken: string;
-};
-
-const ALLOWED_USERNAMES = new Set<string>([
-	// Add GitHub usernames of users who should have access to the image generation tool
-	// For example: 'yourusername', 'coworkerusername'
-]);
-
 function createServer() {
-	const server = new McpServer({
-		name: "Github OAuth Proxy Demo",
-		version: "1.0.0",
-	});
-	const props = getMcpAuthContext()?.props as Props | undefined;
-
-	server.registerTool(
-		"add",
-		{
-			description: "Add two numbers the way only MCP can",
-			inputSchema: z.object({ a: z.number(), b: z.number() }),
-		},
-		async ({ a, b }) => ({
-			content: [{ text: String(a + b), type: "text" }],
+	const server = new McpServer({ name: "SalesDrive", version: "1.0.0" });
+	const props = getMcpAuthContext()?.props as { login?: string } | undefined;
+	if (props?.login?.toLowerCase() !== "vparfumcomua-ctrl") return server;
+	server.registerTool("list_orders", {
+		description: "Read one page of SalesDrive orders. Dates use YYYY-MM-DD HH:MM:SS.",
+		inputSchema: z.object({
+			page: z.number().int().min(1).default(1),
+			limit: z.number().int().min(1).max(100).default(20),
+			from: z.string().regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/).optional(),
+			to: z.string().regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/).optional(),
 		}),
-	);
-
-	if (props) {
-		server.registerTool(
-			"userInfoOctokit",
-			{
-				description: "Get user info from GitHub, via Octokit",
-			},
-			async () => {
-				const octokit = new Octokit({ auth: props.accessToken });
-				return {
-					content: [
-						{
-							text: JSON.stringify(await octokit.rest.users.getAuthenticated()),
-							type: "text",
-						},
-					],
-				};
-			},
-		);
-	}
-
-	// Dynamically add tools based on the authenticated user's login.
-	if (props && ALLOWED_USERNAMES.has(props.login)) {
-		server.registerTool(
-			"generateImage",
-			{
-				description:
-					"Generate an image using the `flux-1-schnell` model. Works best with 8 steps.",
-				inputSchema: z.object({
-					prompt: z
-						.string()
-						.describe("A text description of the image you want to generate."),
-					steps: z
-						.number()
-						.min(4)
-						.max(8)
-						.default(4)
-						.describe(
-							"The number of diffusion steps; higher values can improve quality but take longer. Must be between 4 and 8, inclusive.",
-						),
-				}),
-			},
-			async ({ prompt, steps }) => {
-				const response = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", {
-					prompt,
-					steps,
-				});
-
-				return {
-					content: [{ data: response.image!, mimeType: "image/jpeg", type: "image" }],
-				};
-			},
-		);
-	}
-
+	}, async ({ page, limit, from, to }) => {
+		const config = env as unknown as { SALESDRIVE_ORIGIN?: string; SALESDRIVE_API_KEY?: string };
+		const error = (message: string) => ({ isError: true, content: [{ type: "text" as const, text: message }] });
+		if (!config.SALESDRIVE_ORIGIN || !config.SALESDRIVE_API_KEY) return error("SalesDrive is not configured.");
+		try {
+			const base = new URL(config.SALESDRIVE_ORIGIN);
+			if (base.protocol !== "https:" || !/^[a-z0-9-]+\.salesdrive\.me$/i.test(base.hostname) || base.port || base.username || base.password || base.pathname !== "/" || base.search || base.hash) return error("Invalid SalesDrive origin.");
+			const url = new URL("/api/order/list/", base);
+			url.searchParams.set("page", String(page));
+			url.searchParams.set("limit", String(limit));
+			if (from) url.searchParams.set("filter[orderTime][from]", from);
+			if (to) url.searchParams.set("filter[orderTime][to]", to);
+			const response = await fetch(url.toString(), { method: "GET", headers: { "Form-Api-Key": config.SALESDRIVE_API_KEY, Accept: "application/json" }, redirect: "error", signal: AbortSignal.timeout(20000) });
+			if (!response.ok) return error(`SalesDrive returned HTTP ${response.status}.`);
+			const data = await response.json();
+			return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
+		} catch {
+			return error("SalesDrive request failed.");
+		}
+	});
 	return server;
 }
 
@@ -108,6 +54,5 @@ export default new OAuthProvider<Env>({
 	clientRegistrationEndpoint: "/register",
 	defaultHandler: GitHubHandler as any,
 	tokenEndpoint: "/token",
-	// The URL MCP clients connect to. Every token is bound to it.
 	resourceMetadata: { resource: env.MCP_RESOURCE },
 });
