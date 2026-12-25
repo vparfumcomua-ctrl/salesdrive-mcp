@@ -23,13 +23,13 @@ function createServer() {
 		if (!config.SALESDRIVE_ORIGIN || !config.SALESDRIVE_API_KEY) return error("SalesDrive is not configured.");
 		try {
 			const base = new URL(config.SALESDRIVE_ORIGIN);
-			if (base.protocol !== "https:" || !/^[a-z0-9-]+\.salesdrive\.me$/i.test(base.hostname) || base.port || base.username || base.password || base.pathname !== "/" || base.search || base.hash) return error("Invalid SalesDrive origin.");
-			const url = new URL("/api/order/list/", base);
+			      if (base.href !== "https://likeparfum.salesdrive.me/") return error("Invalid SalesDrive origin.");
+			      const url = new URL("/api/orders", base);
 			url.searchParams.set("page", String(page));
 			url.searchParams.set("limit", String(limit));
 			if (from) url.searchParams.set("filter[orderTime][from]", from);
 			if (to) url.searchParams.set("filter[orderTime][to]", to);
-			const response = await fetch(url.toString(), { method: "GET", headers: { "Form-Api-Key": config.SALESDRIVE_API_KEY, Accept: "application/json" }, redirect: "error", signal: AbortSignal.timeout(20000) });
+			      const headers = new Headers({ "X-Api-Key": config.SALESDRIVE_API_KEY, Accept: "application/json" }); const signal = AbortSignal.timeout(20000); const response = await fetch(url.toString(), { method: "GET", headers, redirect: "manual", signal });
 			if (!response.ok) return error(`SalesDrive returned HTTP ${response.status}.`);
 			const data = await response.json();
 			return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
