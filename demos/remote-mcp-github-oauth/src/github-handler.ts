@@ -170,6 +170,7 @@ app.get("/callback", async (c) => {
 
 	// Fetch the user info from GitHub
 	const user = await new Octokit({ auth: accessToken }).rest.users.getAuthenticated();
+	if (user.data.id !== 373655482) return c.text("Forbidden", 403);
 	const { login, name, email } = user.data;
 
 	// Return back to the MCP client a new token
