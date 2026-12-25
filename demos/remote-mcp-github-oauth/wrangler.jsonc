@@ -13,6 +13,7 @@
   // https://<worker-name>.<your-subdomain>.workers.dev/mcp
   "vars": {
     "MCP_RESOURCE": "https://salesdrive-mcp.vparfum-com-ua.workers.dev/mcp",
+  "SALESDRIVE_ORIGIN": "https://likeparfum.salesdrive.me",
   },
   /**
 	 * Note: Use secrets to store sensitive data.
