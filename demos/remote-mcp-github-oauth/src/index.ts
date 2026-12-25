@@ -62,7 +62,7 @@ function createServer() {
 				url.searchParams.append(param.name, param.value);
 			}
 stage = "fetch";
-			const response = await fetch(url.toString(), { method: "GET", headers: { "X-Api-Key": config.SALESDRIVE_API_KEY, Accept: "application/json" }, redirect: "error", signal: AbortSignal.timeout(20000) });
+			      stage = "headers"; const headers = new Headers({ "X-Api-Key": config.SALESDRIVE_API_KEY, Accept: "application/json" }); stage = "signal"; const signal = AbortSignal.timeout(20000); stage = "fetch"; const response = await fetch(url.toString(), { method: "GET", headers, redirect: "manual", signal });
 			if (!response.ok) return error(`SalesDrive returned HTTP ${response.status}.`);
 stage = "parse";
 			const data = await response.json();
